@@ -20,6 +20,9 @@ What changed in each NetWatch release, newest first. Every release with its down
 - **Windows: Live no longer starts on an interface called "?"** (0 packets, no explanation). If Npcap shows no
   matching adapter, the app says so and opens Demo.
 - Windows: the "Live did not start" message only quotes the log of the current start, not an older error.
+- **The Pentest page can no longer stay blank.** On a real Windows PC it showed only its title. If its data does
+  not load, the page now says so and offers "Try again"; if one section fails, the tabs stay and the section says
+  what went wrong. Unknown risk levels and hosts without a service list no longer break the page.
 - **Windows: finding the network interface is more robust.** If PowerShell and `route` give no default route
   (for example when an antivirus blocks them), NetWatch asks the operating system which address it uses and
   picks that adapter.

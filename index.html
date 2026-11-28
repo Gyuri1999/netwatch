@@ -1850,10 +1850,13 @@ const PT_SUBS=[['scan','🔍 Σάρωση'],['tools','🧰 Εργαλεία'],['
 let ptSub='scan';try{ptSub=localStorage.getItem('nw-ptsub')||'scan'}catch(e){}
 const PTIN={};  // ό,τι έχεις γράψει στα πεδία (μένει όταν ξαναζωγραφίζεται η σελίδα)
 const ptBusy=()=>{const a=document.activeElement;return !!(a&&a.closest&&a.closest('#t-pentest')&&/INPUT|SELECT/.test(a.tagName))};
-function loadScan(){const prev=scanData&&scanData.status;return fetch('/api/scan').then(r=>r.json()).then(j=>{scanData=j;if(ptTarget==null)ptTarget=j.default_target;
+// Αν ένα από τα δύο δεν φορτώσει, η σελίδα ΔΕΝ μένει κενή/«φόρτωση…» για πάντα: λέει τι έγινε και δίνει «Δοκίμασε ξανά»
+let ptLoadErr=null;
+function ptLoadFail(what,e){ptLoadErr=what+': '+String(e&&e.message||e);if(tab==='pentest'&&(!scanData||!labData))renderPentest()}
+function loadScan(){const prev=scanData&&scanData.status;return fetch('/api/scan').then(r=>r.json()).then(j=>{(j.hosts||[]).forEach(x=>{x.services=x.services||[]});scanData=j;ptLoadErr=null;if(ptTarget==null)ptTarget=j.default_target;
   if(ptFullReport&&j.status==='done'&&prev!=='done'){ptFullReport=false;ptReportReady=true;try{window.open('/pentest-report','_blank','noopener')}catch(e){}}  // 📋 πλήρης έλεγχος → αναφορά έτοιμη
-  if(tab==='pentest'&&!ptBusy())drawPentest()})}
-function loadLab(){return fetch('/api/lab').then(r=>r.json()).then(j=>{labData=j;if(tab==='pentest'&&!ptBusy())drawPentest()})}
+  if(tab==='pentest'&&!ptBusy())drawPentest()}).catch(e=>ptLoadFail('/api/scan',e))}
+function loadLab(){return fetch('/api/lab').then(r=>r.json()).then(j=>{labData=j;ptLoadErr=null;if(tab==='pentest'&&!ptBusy())drawPentest()}).catch(e=>ptLoadFail('/api/lab',e))}
 function loadAuto(){return fetch('/api/kit/autoscan').then(r=>r.json()).then(j=>{autoData=j&&!j.error?j:null;if(tab==='pentest'&&!ptBusy())drawPentest()}).catch(()=>{})}
 function autoHTML(){const a=autoData;if(!a)return'';const ch=a.channels||{},noch=!(ch.ntfy||ch.telegram||ch.macos);
   return `<details class="card" style="margin-top:8px"><summary><b>⏰ Αυτόματος έλεγχος & αναφορά</b> ${a.enabled?`<span class="tag g">κάθε ${a.every_days} μέρες, ${String(a.hour).padStart(2,'0')}:00</span>`:'<span class="tag">κλειστό</span>'}${a.last_grade?` · τελευταίος βαθμός ${esc(a.last_grade)}`:''}</summary>
@@ -1867,8 +1870,13 @@ function autoHTML(){const a=autoData;if(!a)return'';const ch=a.channels||{},noch
     ${noch?`<div class="sm" style="color:var(--orange);margin-top:4px">⚠ Δεν έχεις ρυθμίσει ειδοποιήσεις (ntfy/Telegram) — η σύνοψη δεν θα φτάσει στο κινητό. Ρύθμισέ τες στο 🛠 Λειτουργία.</div>`:''}
     ${a.next_run?`<div class="sm" style="margin-top:4px">Επόμενη: ${fmtT(a.next_run)}${a.last_run?` · τελευταία: ${fmtT(a.last_run)}`:''}</div>`:''}
     ${a.last_summary?`<div class="sm" style="margin-top:4px;white-space:normal">📄 ${esc(a.last_summary)}</div>`:''}</details>`}
-function renderPentest(){if(!scanData||!labData){$('t-pentest').innerHTML='<div class="empty">φόρτωση…</div>';loadScan();loadLab();loadAuto();return}drawPentest()}
-const riskTag=r=>`<span class="tag ${RISK[r][0]}">${RISK[r][1]}</span>`;
+function renderPentest(){if(!scanData||!labData){const el=$('t-pentest');
+    if(ptLoadErr){el.innerHTML=`<div class="card" data-noi18n style="white-space:normal;border-color:color-mix(in srgb,var(--orange) 45%,transparent)"><b style="color:var(--hi)">⚠️ <span data-pt-t="1"></span></b><div class="sm" style="margin:4px 0 8px"><span data-pt-t="2"></span> <code>${esc(ptLoadErr)}</code></div><button class="b" id="pt-retry"></button></div>`;
+      const T=(q,el2,en)=>{const x=el.querySelector(q);if(x)x.textContent=(window.I18N&&I18N.lang==='en')?en:el2};
+      T('[data-pt-t="1"]','Η σελίδα Pentest δεν φόρτωσε','The Pentest page did not load');T('[data-pt-t="2"]','Το NetWatch δεν απάντησε σωστά:','NetWatch did not answer correctly:');T('#pt-retry','🔄 Δοκίμασε ξανά','🔄 Try again');
+      $('pt-retry').onclick=()=>{ptLoadErr=null;renderPentest()};return}
+    el.innerHTML='<div class="empty">φόρτωση…</div>';loadScan();loadLab();loadAuto();return}drawPentest()}
+const riskTag=r=>{const k=RISK[r]||RISK.info;return `<span class="tag ${k[0]}">${k[1]}</span>`};  // άγνωστο/κενό επίπεδο δεν ρίχνει τη σελίδα
 const sevCol=s=>s>=9?'#ff3b5c':s>=7?'#ff9f43':s>=4?'#ffd23f':'#6d7f99';
 function cveHTML(k){const c=cveCache[k];if(!c)return'';if(c.loading)return'<div class="sm">ψάχνω στο NVD…</div>';if(c.error)return`<div class="sm" style="color:var(--redt)">${esc(c.error)}</div>`;
   if(!c.cves.length)return`<div class="sm">Δεν βρέθηκαν γνωστές ευπάθειες για «${esc(c.query)}».</div>`;
@@ -1877,14 +1885,19 @@ function drawPentest(){if(!scanData||!labData)return;  // τα δύο fetch γυ
   const el=$('t-pentest');
   let h=`<div class="card" style="border-color:color-mix(in srgb,var(--red) 35%,transparent);background:color-mix(in srgb,var(--red) 7%,transparent);white-space:normal"><b style="color:var(--redt)">⚖️ Μόνο στο δικό σου δίκτυο.</b> <span class="sm">Η σάρωση συσκευών που δεν σου ανήκουν χωρίς γραπτή άδεια είναι παράνομη. Σάρωση και έλεγχος θυρών δέχονται μόνο ιδιωτικές διευθύνσεις (192.168.x.x, 10.x.x.x). Ό,τι τρέχεις από εδώ σημειώνεται στις ειδοποιήσεις ως «🧪 Δοκιμή σου».</span></div>`;
   h+=`<div class="seg">${PT_SUBS.map(([k,n])=>`<button data-sub="${k}" class="${k===ptSub?'on':''}">${n}</button>`).join('')}</div>`;
-  h+=({scan:ptScanHTML,tools:ptToolsHTML,expo:ptExpoHTML,lab:ptLabHTML,mine:ptMineHTML}[ptSub]||ptScanHTML)();
+  // Ένα λάθος σε ΜΙΑ υποσελίδα δεν πρέπει να αφήνει όλη τη σελίδα κενή (βρέθηκε σε Windows: μόνο τίτλος, τίποτα άλλο)
+  let subErr=null;
+  try{h+=({scan:ptScanHTML,tools:ptToolsHTML,expo:ptExpoHTML,lab:ptLabHTML,mine:ptMineHTML}[ptSub]||ptScanHTML)()}
+  catch(e){subErr=e;try{console.error('pentest',ptSub,e)}catch(_){}
+    h+=`<div class="card" data-noi18n style="white-space:normal;border-color:color-mix(in srgb,var(--orange) 45%,transparent)"><b style="color:var(--hi)">⚠️ ${(window.I18N&&I18N.lang==='en')?'This section could not be shown':'Αυτή η ενότητα δεν μπόρεσε να εμφανιστεί'}</b><div class="sm" style="margin-top:4px">${(window.I18N&&I18N.lang==='en')?'The other tabs above still work. Technical detail:':'Οι άλλες καρτέλες από πάνω δουλεύουν κανονικά. Τεχνική λεπτομέρεια:'} <code>${esc(ptSub)}: ${esc(String(e&&e.message||e))}</code></div></div>`}
   el.innerHTML=h;
   el.querySelectorAll('[data-sub]').forEach(b=>b.onclick=()=>{ptSub=b.dataset.sub;enterAnim(el);try{localStorage.setItem('nw-ptsub',ptSub)}catch(e){}if(ptSub==='mine')loadSelftest();if(ptSub==='tools'&&!NK.iface)nkIface();drawPentest()});
   // κοινά: κράτα ό,τι γράφεις στα πεδία όταν ξαναζωγραφίζεται η σελίδα
   el.querySelectorAll('[data-in]').forEach(i=>{const ev=i.tagName==='SELECT'||i.type==='checkbox'?'onchange':'oninput';
     i[ev]=()=>{PTIN[i.dataset.in]=i.type==='checkbox'?i.checked:i.value;if(i.tagName==='SELECT'||i.type==='checkbox')drawPentest()};
     i.onkeydown=e=>{if(e.key==='Enter'){const b=i.closest('[data-tool]')?.querySelector('[data-run]');if(b)b.click()}}});
-  ({scan:ptScanBind,tools:ptToolsBind,expo:ptExpoBind,lab:ptLabBind,mine:ptMineBind}[ptSub]||ptScanBind)(el)}
+  if(subErr)return;
+  try{({scan:ptScanBind,tools:ptToolsBind,expo:ptExpoBind,lab:ptLabBind,mine:ptMineBind}[ptSub]||ptScanBind)(el)}catch(e){try{console.error('pentest bind',ptSub,e)}catch(_){}}}
 
 // ---------- 🔍 Σάρωση ----------
 function ptScanHTML(){const sd=scanData,run=sd.status==='running',pr=PTIN.profile||'quick';
@@ -2047,7 +2060,7 @@ function ptExpoHTML(){let h=`<div class="card" style="white-space:normal"><b sty
 function ptExpoBind(){$('pt-expo').onclick=()=>{expo={loading:true};drawPentest();post('/api/exposure').then(r=>{expo=r;drawPentest()}).catch(e=>{expo={error:String(e)};drawPentest()})}}
 
 // ---------- 🧪 Purple-team lab ----------
-function ptLabHTML(){const L=labData,sc=L.scenarios||{},lr=L.status!=='idle'?L:null;
+function ptLabHTML(){const L=labData,sc=L.scenarios||{},lr=L.status!=='idle'&&L.kind?L:null;  // «off»/άγνωστη κατάσταση δεν είναι άσκηση
   let h=`<div class="card" style="white-space:normal"><b style="color:var(--hi)">🧪 Purple-team lab</b><div class="sm" style="margin-top:3px">Κάνε μια επίθεση (🔴 red team) και δες αν την πιάνει η άμυνα (🔵 blue team). Τα πακέτα είναι <b>προσομοίωση</b>: περνούν από την ίδια μηχανή ανίχνευσης αλλά δεν στέλνεται τίποτα στο δίκτυο. Δοκίμασε και την αθόρυβη εκδοχή — έτσι μαθαίνεις πώς ξεφεύγουν οι επιτιθέμενοι.</div></div>`;
   if(lr){const s=sc[lr.kind]||{},running=lr.status==='running';
     h+=`<div class="card" style="border-color:${running?'#2d3b55':lr.detected?'#3ddc97':'#ff3b5c'}"><div class="brow"><b style="color:var(--hi)">${esc(s.title)} · ${lr.variant==='loud'?'📢 θορυβώδες':'🤫 αθόρυβο'}</b><span class="sm">${lr.pkts} πακέτα</span></div>
