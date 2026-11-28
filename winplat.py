@@ -178,10 +178,11 @@ def net_info(max_age=10):
     if not v or not v.get("interfaces"):
         gw, me = parse_route_print(run(["route", "print", "-4"]))
         v = {"interfaces": [], "gateway": gw, "gateway_iface": None, "dns": [], "my_ip": me}
-        if me:
-            v["interfaces"] = [{"name": _scapy_iface_for(me) or "?", "up": True, "mtu": None, "mac": None, "desc": "",
+        name = _scapy_iface_for(me) if me else None
+        if name:      # ΠΟΤΕ «?» ως όνομα κάρτας: το Live ξεκινούσε, αλλά έγραφε 0 πακέτα χωρίς καμία εξήγηση
+            v["interfaces"] = [{"name": name, "up": True, "mtu": None, "mac": None, "desc": "",
                                 "index": None, "ipv4": [{"addr": me, "prefix": None, "broadcast": None}], "ipv6": []}]
-            v["gateway_iface"] = v["interfaces"][0]["name"]
+            v["gateway_iface"] = name
     if not v.get("gateway_iface"):
         _guess_iface(v)
     _cache.update(t=time.time(), v=v)

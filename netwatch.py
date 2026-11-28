@@ -174,7 +174,7 @@ def main():
                      "  Χωρίς Npcap δουλεύουν τα --demo και --pcap αρχείο.pcap")
         iface, gw, me = detect_net(args.iface)
         if not iface:
-            sys.exit("Δεν βρέθηκε interface — δώσε -i " + ('"Wi-Fi"' if winplat.IS_WIN else "en0"))
+            sys.exit("Δεν βρέθηκε κάρτα δικτύου (interface) για καταγραφή — δώσε -i " + ('"Wi-Fi"' if winplat.IS_WIN else "en0"))
         state = NetState("live", iface, me, gw, geo=not args.no_geo, rdns=not args.no_rdns, **common)
         log(f"Interface {iface} | οι IP μου {', '.join(sorted(me))} | router {gw} | ιστορικό {hist_path}")
         seed_arp(state)

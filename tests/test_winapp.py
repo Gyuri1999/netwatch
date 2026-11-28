@@ -323,3 +323,34 @@ def test_spawn_retries_without_handle_list_on_winerror_87(monkeypatch):
     import pytest
     with pytest.raises(OSError):
         launcher.spawn(["x"])                             # άλλα λάθη δεν κρύβονται
+
+
+# ---------------- αρχεία «._*» του macOS (Mac → USB → PC): η εφαρμογή δεν άνοιγε ----------------
+APPLEDOUBLE = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        " + b"\x00\x02\x00\x00\x00\x09\xff\xfe\xb0" * 20
+
+
+def test_sync_app_skips_and_removes_macos_junk(tmp_path):
+    src, dst = tmp_path / "app", tmp_path / "installed"
+    _w(str(src / ".build_id"), "b2")
+    _w(str(src / "rules" / "default.yaml"), "rules: []\n")
+    for junk in ("._default.yaml", ".DS_Store"):
+        (src / "rules" / junk).write_bytes(APPLEDOUBLE)
+    (src / "._netwatch.py").write_bytes(APPLEDOUBLE)
+    _w(str(dst / ".build_id"), "b1")                                     # παλιότερη εγκατάσταση που τα είχε ήδη αντιγράψει
+    os.makedirs(str(dst / "rules"))
+    (dst / "rules" / "._default.yaml").write_bytes(APPLEDOUBLE)
+    assert launcher.sync_app(str(src), str(dst))
+    assert sorted(os.listdir(str(dst / "rules"))) == ["default.yaml"]
+    assert not os.path.exists(str(dst / "._netwatch.py"))
+    assert launcher.junk("._x.yaml") and launcher.junk("Thumbs.db") and not launcher.junk(".build_id")
+
+
+def test_log_since_ignores_older_starts(tmp_path):
+    p = str(tmp_path / "netwatch.log")
+    old = 'Δεν βρέθηκε interface — δώσε -i "Wi-Fi"\n'.encode("utf-8")
+    with open(p, "wb") as f:
+        f.write(old + "UnicodeDecodeError: τωρινό λάθος\n".encode("utf-8"))
+    now = launcher.log_since(p, len(old))
+    assert "τωρινό λάθος" in now and "interface" not in now
+    assert launcher.log_since(str(tmp_path / "none.log"), 0) == ""
+    assert "Live ως διαχειριστής" in launcher.live_failed_text(now)

@@ -81,6 +81,12 @@ def _kept(rel):
     return any(rel == k or rel.startswith(k + os.sep) for k in KEEP)
 
 
+def junk(name):
+    """Αρχεία που αφήνουν πίσω τους macOS/Windows όταν αντιγράφεις τον φάκελο (π.χ. Mac → USB → PC): δεν είναι κώδικας.
+    Το «._default.yaml» του macOS διαβαζόταν ως κανόνας και έριχνε το backend."""
+    return name.startswith("._") or name in (".DS_Store", "Thumbs.db", "desktop.ini")
+
+
 def sync_app(src=SRC, dst=APPDIR):
     """Αντιγράφει τον κώδικα αν άλλαξε το build. Δεν αγγίζει data/, config.yaml, rules/local.yaml."""
     stamp = os.path.join(src, ".build_id")
@@ -101,6 +107,8 @@ def sync_app(src=SRC, dst=APPDIR):
         rel_root = os.path.relpath(root, src)
         os.makedirs(os.path.join(dst, rel_root), exist_ok=True)
         for f in files:
+            if junk(f):
+                continue
             rel = os.path.normpath(os.path.join(rel_root, f))
             wanted.add(rel)
             if not _kept(rel):
@@ -267,6 +275,10 @@ class Backend:
             os.remove(PORTFILE)
         except OSError:
             pass
+        try:
+            self.log_start = os.path.getsize(LOG)   # ό,τι γράφτηκε πριν ανήκει σε παλιότερη εκκίνηση
+        except OSError:
+            self.log_start = 0
         py = python_exe()
         if not py:
             raise RuntimeError("Λείπει η ενσωματωμένη Python (φάκελος python\\ δίπλα στο NetWatch.exe).")
@@ -514,7 +526,7 @@ class App:
                 self.poll()
             elif mode == "live" and fallback:
                 # Το Live απέτυχε (χωρίς δίκτυο, antivirus σε απομόνωση…): μην αφήσεις τον χρήστη χωρίς εφαρμογή
-                message(live_failed_text(tail(LOG, 12)))
+                message(live_failed_text(log_since(LOG, getattr(self.backend, "log_start", 0))))
                 self.launch("demo", open_after=open_after, fallback=False, remember=False)
             else:
                 self.msg = "Το backend δεν ξεκίνησε"
@@ -675,6 +687,16 @@ def tail(path, n):
         return ""
 
 
+def log_since(path, pos, limit=4000):
+    """Μόνο ό,τι έγραψε η ΤΩΡΙΝΗ εκκίνηση (από τη θέση pos): παλιό λάθος στο log δεν πρέπει να φαίνεται σαν τωρινό."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, pos))
+            return f.read()[-limit:].decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
 _NOISE = ("Python runtime state", "Current thread", "<no Python frame>", "Extension modules", "Fatal Python error",
           "Traceback", "  File ")
 
@@ -693,7 +715,8 @@ def live_failed_text(log_text):
             + "Τι να ελέγξεις:\n"
             "1. Είναι ο υπολογιστής συνδεδεμένος σε δίκτυο (Wi-Fi ή καλώδιο);\n"
             "2. Αν ένα antivirus έδειξε «Η εφαρμογή απομονώθηκε» (π.χ. COMODO), το NetWatch τρέχει σε απομόνωση "
-            "και δεν βλέπει το δίκτυο. Διάλεξε «Μην το απομονώσεις» και άνοιξε ξανά το NetWatch.\n\n"
+            "και δεν βλέπει το δίκτυο. Διάλεξε «Μην το απομονώσεις» και άνοιξε ξανά το NetWatch.\n"
+            "3. Αν το Npcap εγκαταστάθηκε «μόνο για διαχειριστές», διάλεξε από το μενού «Live ως διαχειριστής».\n\n"
             "Από το μενού της ασπίδας (κάτω δεξιά) γυρνάς σε Live όποτε θέλεις.")
 
 

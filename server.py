@@ -838,7 +838,7 @@ def make_handler(state):
             if u.path in ("/api/academy", "/academy/files.json", "/academy/en/files.json"):
                 en = u.path.startswith("/academy/en/") or parse_qs(u.query).get("lang", [""])[0] == "en"
                 d = os.path.join(HERE, "academy", "en") if en else os.path.join(HERE, "academy")
-                files = sorted(f for f in os.listdir(d) if f.endswith(".js") and f != "engine.js") if os.path.isdir(d) else []
+                files = sorted(f for f in os.listdir(d) if f.endswith(".js") and f != "engine.js" and not f.startswith(".")) if os.path.isdir(d) else []
                 return self._json({"files": files})
             if u.path in ("/academy.html", "/manifest.webmanifest", "/sw.js"):  # η Ακαδημία ως εφαρμογή κινητού (PWA)
                 ct = {".html": "text/html; charset=utf-8", ".webmanifest": "application/manifest+json",
