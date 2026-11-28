@@ -13,6 +13,13 @@ What changed in each NetWatch release, newest first. Every release with its down
   The next start tries Live again.
 - **Windows: "[WinError 87] The parameter is incorrect" at startup.** Seen on a real PC when the app was started
   as administrator. Starting the backend is retried in a way Windows accepts.
+- **The app did not open after being copied from a Mac (for example Mac → USB stick → PC).** macOS leaves hidden
+  `._*` files next to every file on such disks. `._default.yaml` was read as a detection rule, was not text, and
+  the backend crashed. Hidden files are now ignored when loading rules and lessons, the Windows app does not copy
+  them, and a rule file that is not UTF-8 is reported instead of stopping the app.
+- **Windows: Live no longer starts on an interface called "?"** (0 packets, no explanation). If Npcap shows no
+  matching adapter, the app says so and opens Demo.
+- Windows: the "Live did not start" message only quotes the log of the current start, not an older error.
 - **Windows: finding the network interface is more robust.** If PowerShell and `route` give no default route
   (for example when an antivirus blocks them), NetWatch asks the operating system which address it uses and
   picks that adapter.

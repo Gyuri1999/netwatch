@@ -476,7 +476,9 @@ def load_dir(path):
     if not os.path.isdir(path):
         return rules, errors
     for fn in sorted(os.listdir(path)):
-        if not fn.endswith((".yaml", ".yml")):
+        # Κρυφά αρχεία: το macOS αφήνει «._default.yaml» (μεταδεδομένα, όχι κείμενο) όταν αντιγράφεις σε USB/FAT.
+        # Βρέθηκε σε πραγματικό PC: το backend έπεφτε με UnicodeDecodeError και η εφαρμογή δεν άνοιγε.
+        if fn.startswith(".") or not fn.endswith((".yaml", ".yml")):
             continue
         try:
             with open(os.path.join(path, fn), encoding="utf-8") as f:
@@ -486,6 +488,6 @@ def load_dir(path):
                         continue
                     seen.add(r.id)
                     rules.append(r)
-        except (RuleError, OSError) as e:
+        except (RuleError, OSError, ValueError) as e:      # ValueError: και το UnicodeDecodeError (όχι UTF-8)
             errors.append(f"{fn}: {e}")
     return rules, errors

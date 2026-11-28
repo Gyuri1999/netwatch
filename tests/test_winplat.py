@@ -267,3 +267,18 @@ def test_net_info_survives_powershell_and_route_both_failing(monkeypatch):
 def test_socket_ip_never_returns_loopback():
     ip = w._socket_ip()
     assert ip is None or not ip.startswith("127.")
+
+
+def test_question_mark_is_never_used_as_an_interface_name(monkeypatch):
+    """Σε πραγματικό PC: Live με interface «?» και 0 πακέτα/s, χωρίς καμία εξήγηση."""
+    monkeypatch.setattr(w, "powershell", lambda *a, **k: "")
+    monkeypatch.setattr(w, "run", lambda *a, **k: ROUTE_PRINT)
+    monkeypatch.setattr(w, "_scapy_iface_for", lambda ip: None)          # το Npcap δεν δείχνει κάρτες (π.χ. απομόνωση)
+    monkeypatch.setattr(w, "_socket_ip", lambda: None)
+    monkeypatch.setattr(w, "_scapy_gateway", lambda: None)
+    monkeypatch.setitem(w._cache, "v", None)
+    try:
+        name, gw, me = w.detect_net()
+        assert name is None and gw == "10.0.0.1"                           # → «δεν βρέθηκε κάρτα» → Demo με οδηγίες
+    finally:
+        w._cache["v"] = None
