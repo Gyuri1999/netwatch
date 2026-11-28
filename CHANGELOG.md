@@ -5,6 +5,10 @@ What changed in each NetWatch release, newest first. Every release with its down
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.18.2 — 2026-11-28
+
 ### Fixed
 
 - **Windows: the app no longer refuses to open when Live capture cannot start.** On a real PC the app closed
