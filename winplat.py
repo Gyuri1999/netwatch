@@ -182,8 +182,55 @@ def net_info(max_age=10):
             v["interfaces"] = [{"name": _scapy_iface_for(me) or "?", "up": True, "mtu": None, "mac": None, "desc": "",
                                 "index": None, "ipv4": [{"addr": me, "prefix": None, "broadcast": None}], "ipv6": []}]
             v["gateway_iface"] = v["interfaces"][0]["name"]
+    if not v.get("gateway_iface"):
+        _guess_iface(v)
     _cache.update(t=time.time(), v=v)
     return v
+
+
+def _socket_ip():
+    """Η IP με την οποία βγαίνουμε προς τα έξω. Δεν στέλνει πακέτο (UDP connect) και δεν ξεκινά άλλο πρόγραμμα."""
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("192.0.2.1", 9))          # TEST-NET-1: μόνο για να διαλέξει το λειτουργικό διεπαφή
+            ip = s.getsockname()[0]
+        finally:
+            s.close()
+    except OSError:
+        return None
+    return None if ip.startswith("127.") or ip == "0.0.0.0" else ip
+
+
+def _scapy_gateway():
+    try:
+        from scapy.all import conf
+        gw = conf.route.route("0.0.0.0")[2]
+        return None if gw in (None, "", "0.0.0.0") else gw
+    except Exception:
+        return None
+
+
+def _guess_iface(v, my_ip=None):
+    """Όταν PowerShell/route δεν έδωσαν προεπιλεγμένη διαδρομή (βρέθηκε σε πραγματικό PC: «Δεν βρέθηκε interface» και
+    η εφαρμογή δεν άνοιγε): βρες τη διεπαφή από την IP που χρησιμοποιεί το λειτουργικό, αλλιώς την πρώτη ενεργή με IPv4."""
+    me = my_ip or v.get("my_ip") or _socket_ip()
+    name = None
+    if me:
+        name = next((i["name"] for i in v["interfaces"] if any(a["addr"] == me for a in i["ipv4"])), None)
+        if not name:
+            name = _scapy_iface_for(me)
+            if name:
+                v["interfaces"].append({"name": name, "up": True, "mtu": None, "mac": None, "desc": "", "index": None,
+                                        "ipv4": [{"addr": me, "prefix": None, "broadcast": None}], "ipv6": []})
+    if not name:
+        name = next((i["name"] for i in v["interfaces"] if i.get("up") and i["ipv4"] and i["name"] != "?"
+                     and not any(a["addr"].startswith(("127.", "169.254.")) for a in i["ipv4"])), None)
+    if name:
+        v["gateway_iface"] = name
+        v["gateway"] = v.get("gateway") or _scapy_gateway()
+    return name
 
 
 def _scapy_iface_for(ip):

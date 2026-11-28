@@ -276,8 +276,8 @@ class Backend:
             self.admin_pid = run_as_admin(py, args, APPDIR)
             return
         log = open(LOG, "ab")
-        self.proc = subprocess.Popen([py] + args, cwd=APPDIR, env=env, stdin=subprocess.DEVNULL, stdout=log,
-                                     stderr=subprocess.STDOUT, creationflags=CREATE_NO_WINDOW if IS_WIN else 0)
+        self.proc = spawn([py] + args, cwd=APPDIR, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                          stderr=subprocess.STDOUT, creationflags=CREATE_NO_WINDOW if IS_WIN else 0)
         log.close()
 
     def wait_ready(self, timeout=90):
@@ -316,6 +316,19 @@ class Backend:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
         self.proc, self.port = None, None
+
+
+def spawn(cmd, **kw):
+    """subprocess.Popen που αντέχει το [WinError 87] «Η παράμετρος είναι εσφαλμένη».
+    Βρέθηκε σε πραγματικό PC (εκκίνηση ως διαχειριστής, με antivirus σε απομόνωση): τα Windows αρνήθηκαν τη «λίστα
+    επιτρεπόμενων handles» που στέλνει η Python όταν ανακατευθύνει την έξοδο. Ξαναδοκιμάζουμε χωρίς αυτή τη λίστα
+    (close_fds=False) — τα αρχεία της Python δεν κληρονομούνται έτσι κι αλλιώς, εκτός από όσα δίνουμε ρητά."""
+    try:
+        return subprocess.Popen(cmd, **kw)
+    except OSError as e:
+        if getattr(e, "winerror", None) != 87 or kw.get("close_fds") is False:
+            raise
+        return subprocess.Popen(cmd, **{**kw, "close_fds": False})
 
 
 def run_as_admin(exe, args, cwd):
@@ -468,7 +481,7 @@ class App:
         self.opened = False
 
     # --- backend ---
-    def launch(self, mode=None, pcap=None, admin=None, open_after=True):
+    def launch(self, mode=None, pcap=None, admin=None, open_after=True, fallback=True, remember=True):
         mode = mode or self.mode
         admin = self.admin if admin is None else admin
         no_npcap = mode == "live" and not npcap_installed()
@@ -481,7 +494,8 @@ class App:
         if mode == "pcap" and not (pcap and os.path.isfile(pcap)):
             mode = "demo"
         self.mode, self.pcap, self.admin = mode, pcap, admin and mode == "live"
-        save_settings(mode=mode, pcap=pcap, admin=self.admin, no_npcap=no_npcap)
+        if remember:                               # όχι όταν πέσαμε προσωρινά σε Demo: την επόμενη φορά ξαναδοκιμάζει Live
+            save_settings(mode=mode, pcap=pcap, admin=self.admin, no_npcap=no_npcap)
         self.status, self.msg = {}, "Ξεκινά…"
         self.refresh_icon()
 
@@ -498,6 +512,10 @@ class App:
                 if open_after:
                     self.open()
                 self.poll()
+            elif mode == "live" and fallback:
+                # Το Live απέτυχε (χωρίς δίκτυο, antivirus σε απομόνωση…): μην αφήσεις τον χρήστη χωρίς εφαρμογή
+                message(live_failed_text(tail(LOG, 12)))
+                self.launch("demo", open_after=open_after, fallback=False, remember=False)
             else:
                 self.msg = "Το backend δεν ξεκίνησε"
                 self.refresh_icon()
@@ -655,6 +673,28 @@ def tail(path, n):
             return "".join(f.readlines()[-n:]).strip()
     except OSError:
         return ""
+
+
+_NOISE = ("Python runtime state", "Current thread", "<no Python frame>", "Extension modules", "Fatal Python error",
+          "Traceback", "  File ")
+
+
+def fail_reason(log_text):
+    """Η τελευταία γραμμή του log που λέει κάτι σε άνθρωπο (όχι τα εσωτερικά της Python στο κλείσιμο)."""
+    lines = [ln.strip() for ln in (log_text or "").splitlines() if ln.strip()]
+    good = [ln for ln in lines if not ln.startswith(tuple(n.strip() for n in _NOISE))]
+    return (good or lines or [""])[-1][:300]
+
+
+def live_failed_text(log_text):
+    why = fail_reason(log_text)
+    return ("Η καταγραφή Live δεν ξεκίνησε. Το NetWatch ανοίγει σε Demo (προσομοίωση).\n\n"
+            + (f"Αιτία: {why}\n\n" if why else "")
+            + "Τι να ελέγξεις:\n"
+            "1. Είναι ο υπολογιστής συνδεδεμένος σε δίκτυο (Wi-Fi ή καλώδιο);\n"
+            "2. Αν ένα antivirus έδειξε «Η εφαρμογή απομονώθηκε» (π.χ. COMODO), το NetWatch τρέχει σε απομόνωση "
+            "και δεν βλέπει το δίκτυο. Διάλεξε «Μην το απομονώσεις» και άνοιξε ξανά το NetWatch.\n\n"
+            "Από το μενού της ασπίδας (κάτω δεξιά) γυρνάς σε Live όποτε θέλεις.")
 
 
 def live_instance(timeout=1.5):

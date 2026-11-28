@@ -268,3 +268,58 @@ def test_required_files_cover_the_new_layout():
     # ΠΡΟΣΟΧΗ: μην καλέσεις εδώ το open_file_dialog σε Windows — ανοίγει πραγματικό παράθυρο και το CI κολλάει για πάντα
     if not launcher.IS_WIN:
         assert launcher.open_file_dialog("x", [("Όλα", "*.*")]) is None
+
+
+# ---------------- το Live απέτυχε → Demo με καθαρό μήνυμα (COMODO: «Η εφαρμογή απομονώθηκε») ----------------
+CRASH_LOG = """Δεν βρέθηκε interface — δώσε -i "Wi-Fi"
+Fatal Python error: _enter_buffered_busy: could not acquire lock
+Python runtime state: finalizing (tstate=0x00007ffb9cb1dd50)
+
+Current thread 0x00000bc8 (most recent call first):
+  <no Python frame>
+
+Extension modules: _cffi_backend, yaml._yaml (total: 2)
+"""
+
+
+def test_fail_reason_skips_python_shutdown_noise():
+    """Σε πραγματικό PC το παράθυρο έδειχνε «Python runtime state: finalizing…» — δεν λέει τίποτα σε άνθρωπο."""
+    assert launcher.fail_reason(CRASH_LOG) == 'Δεν βρέθηκε interface — δώσε -i "Wi-Fi"'
+    assert launcher.fail_reason("") == "" and launcher.fail_reason("Fatal Python error: x") == "Fatal Python error: x"
+
+
+def test_live_failure_message_explains_demo_network_and_isolation():
+    msg = launcher.live_failed_text(CRASH_LOG)
+    assert "Demo" in msg and "Δεν βρέθηκε interface" in msg and "finalizing" not in msg
+    assert "απομονώθηκε" in msg and "Μην το απομονώσεις" in msg and "συνδεδεμένος" in msg
+
+
+def test_live_failure_falls_back_to_demo_once_and_keeps_live_as_the_saved_mode():
+    src = _read("winapp", "launcher.py")
+    assert 'self.launch("demo", open_after=open_after, fallback=False, remember=False)' in src
+    assert 'elif mode == "live" and fallback:' in src and "if remember:" in src
+
+
+def test_spawn_retries_without_handle_list_on_winerror_87(monkeypatch):
+    """Σε πραγματικό PC: «Το NetWatch δεν ξεκίνησε: [WinError 87] Η παράμετρος είναι εσφαλμένη»."""
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(kw)
+        if kw.get("close_fds") is not False:
+            e = OSError("param")
+            e.winerror = 87
+            raise e
+        return "proc"
+    monkeypatch.setattr(launcher.subprocess, "Popen", fake)
+    assert launcher.spawn(["x"], cwd=".") == "proc"
+    assert len(calls) == 2 and calls[1]["close_fds"] is False and calls[1]["cwd"] == "."
+
+    def other(cmd, **kw):
+        e = OSError("no file")
+        e.winerror = 2
+        raise e
+    monkeypatch.setattr(launcher.subprocess, "Popen", other)
+    import pytest
+    with pytest.raises(OSError):
+        launcher.spawn(["x"])                             # άλλα λάθη δεν κρύβονται
