@@ -5,7 +5,17 @@ What changed in each NetWatch release, newest first. Every release with its down
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- **Windows: the app no longer refuses to open when Live capture cannot start.** On a real PC the app closed
+  with "Python runtime state: finalizing…" because no network interface was found. It now opens in Demo and
+  explains why in plain words (no network, or an antivirus such as COMODO running the app in isolation).
+  The next start tries Live again.
+- **Windows: "[WinError 87] The parameter is incorrect" at startup.** Seen on a real PC when the app was started
+  as administrator. Starting the backend is retried in a way Windows accepts.
+- **Windows: finding the network interface is more robust.** If PowerShell and `route` give no default route
+  (for example when an antivirus blocks them), NetWatch asks the operating system which address it uses and
+  picks that adapter.
 
 ## 1.18.1 — 2026-11-28
 

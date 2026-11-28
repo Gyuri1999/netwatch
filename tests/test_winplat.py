@@ -224,3 +224,46 @@ def test_subprocess_defaults_noop_off_windows():
     w.install_subprocess_defaults()  # σε macOS/Linux δεν αλλάζει τίποτα
     import subprocess
     assert not getattr(subprocess.Popen, "_netwatch_patched", False) or w.IS_WIN
+
+
+# ---------------- «Δεν βρέθηκε interface»: βρέθηκε σε πραγματικό PC, η εφαρμογή δεν άνοιγε ----------------
+def _ifs():
+    return [{"name": "Bluetooth", "up": False, "ipv4": [], "ipv6": []},
+            {"name": "Loop", "up": True, "ipv4": [{"addr": "169.254.3.4"}], "ipv6": []},
+            {"name": "Ασύρματο δίκτυο", "up": True, "ipv4": [{"addr": "192.168.1.49"}], "ipv6": []}]
+
+
+def test_iface_found_from_the_os_ip_when_there_is_no_default_route(monkeypatch):
+    monkeypatch.setattr(w, "_socket_ip", lambda: "192.168.1.49")
+    monkeypatch.setattr(w, "_scapy_gateway", lambda: "192.168.1.1")
+    v = {"interfaces": _ifs(), "gateway": None, "gateway_iface": None, "dns": []}
+    assert w._guess_iface(v) == "Ασύρματο δίκτυο"
+    assert v["gateway_iface"] == "Ασύρματο δίκτυο" and v["gateway"] == "192.168.1.1"
+
+
+def test_iface_falls_back_to_first_up_adapter_with_a_real_address(monkeypatch):
+    monkeypatch.setattr(w, "_socket_ip", lambda: None)
+    monkeypatch.setattr(w, "_scapy_gateway", lambda: None)
+    v = {"interfaces": _ifs(), "gateway": None, "gateway_iface": None, "dns": []}
+    assert w._guess_iface(v) == "Ασύρματο δίκτυο"        # όχι το κλειστό Bluetooth, όχι το 169.254
+    empty = {"interfaces": [], "gateway": None, "gateway_iface": None, "dns": []}
+    assert w._guess_iface(empty) is None and empty["gateway_iface"] is None
+
+
+def test_net_info_survives_powershell_and_route_both_failing(monkeypatch):
+    """Π.χ. antivirus που δεν αφήνει την εφαρμογή να ξεκινήσει PowerShell/route."""
+    monkeypatch.setattr(w, "powershell", lambda *a, **k: "")
+    monkeypatch.setattr(w, "run", lambda *a, **k: "")
+    monkeypatch.setattr(w, "_socket_ip", lambda: "10.0.0.7")
+    monkeypatch.setattr(w, "_scapy_iface_for", lambda ip: "Ethernet" if ip == "10.0.0.7" else None)
+    monkeypatch.setattr(w, "_scapy_gateway", lambda: "10.0.0.1")
+    monkeypatch.setitem(w._cache, "v", None)
+    try:
+        assert w.detect_net() == ("Ethernet", "10.0.0.1", {"10.0.0.7"})
+    finally:
+        w._cache["v"] = None
+
+
+def test_socket_ip_never_returns_loopback():
+    ip = w._socket_ip()
+    assert ip is None or not ip.startswith("127.")
